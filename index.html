@@ -156,14 +156,15 @@ function toInt(value, min, max, fallback) {
 // --- logic:end ---
 
 // --- Sons (générés par le navigateur, aucun fichier nécessaire) ---
-// note : [fréquence Hz, début s, durée s, forme d'onde, volume]
+// Sons courts (moins d'une demi-seconde), dans les aigus pour rester audibles sur smartphone
+// note : [fréquence Hz, début s, durée s, forme d'onde, volume, fondu de fin s]
 const SOUNDS = {
-  bip:      { label: "Bip",      notes: [[880, 0, .15, "square", .3], [880, .25, .15, "square", .3], [880, .5, .3, "square", .3]] },
-  cloche:   { label: "Cloche",   notes: [[830, 0, 1.6, "sine", .6], [1660, 0, 1, "sine", .25], [2490, 0, .6, "sine", .12]] },
-  gong:     { label: "Gong",     notes: [[110, 0, 2.5, "sine", .7], [164, 0, 2, "sine", .35], [221, 0, 1.5, "triangle", .3], [333, 0, 1, "sine", .2]] },
-  carillon: { label: "Carillon", notes: [[523, 0, .6, "triangle", .5], [659, .22, .6, "triangle", .5], [784, .44, 1, "triangle", .5]] },
-  alarme:   { label: "Alarme",   notes: [0, 1, 2, 3, 4, 5].map(i => [i % 2 ? 740 : 988, i * .18, .16, "square", .3]) },
-  sifflet:  { label: "Sifflet",  notes: [[2100, 0, .25, "triangle", .5], [2100, .35, .8, "triangle", .5], [2180, .35, .8, "triangle", .3]] }
+  bip:      { label: "Bip",        notes: [[1000, 0, .35, "square", .65]] },
+  double:   { label: "Double bip", notes: [[1500, 0, .14, "square", .65], [1500, .22, .14, "square", .65]] },
+  cloche:   { label: "Cloche",     notes: [[1320, 0, .45, "sine", .65, .35], [2640, 0, .3, "sine", .25, .25]] },
+  carillon: { label: "Carillon",   notes: [[1047, 0, .13, "triangle", .85], [1319, .13, .13, "triangle", .85], [1568, .26, .2, "triangle", .85]] },
+  alarme:   { label: "Alarme",     notes: [0, 1, 2, 3].map(i => [i % 2 ? 900 : 1200, i * .11, .1, "square", .65]) },
+  sifflet:  { label: "Sifflet",    notes: [[2100, 0, .4, "triangle", .45], [2180, 0, .4, "triangle", .45]] }
 };
 
 let audio = null;
@@ -178,18 +179,26 @@ function unlockAudio() {
 
 function playSound(name) {
   if (!audio || !SOUNDS[name]) return;
-  const t0 = audio.currentTime + .02;
-  for (const [freq, start, length, type, volume] of SOUNDS[name].notes) {
+  if (audio.state === "running") { scheduleNotes(SOUNDS[name].notes); return; }
+  // Certains navigateurs (Firefox par exemple) mettent un moment à démarrer le son
+  audio.resume().then(() => scheduleNotes(SOUNDS[name].notes)).catch(() => {});
+}
+
+function scheduleNotes(notes) {
+  const t0 = audio.currentTime + .05;
+  for (const [freq, start, length, type, volume, fade = .03] of notes) {
     const osc = audio.createOscillator();
     const gain = audio.createGain();
+    const begin = t0 + start, end = begin + length;
     osc.type = type;
     osc.frequency.value = freq;
-    gain.gain.setValueAtTime(.0001, t0 + start);
-    gain.gain.exponentialRampToValueAtTime(volume, t0 + start + .01);
-    gain.gain.exponentialRampToValueAtTime(.0001, t0 + start + length);
+    gain.gain.setValueAtTime(0, begin);
+    gain.gain.linearRampToValueAtTime(volume, begin + .008);
+    gain.gain.setValueAtTime(volume, end - fade);
+    gain.gain.linearRampToValueAtTime(0, end);
     osc.connect(gain).connect(audio.destination);
-    osc.start(t0 + start);
-    osc.stop(t0 + start + length + .05);
+    osc.start(begin);
+    osc.stop(end + .02);
   }
 }
 
